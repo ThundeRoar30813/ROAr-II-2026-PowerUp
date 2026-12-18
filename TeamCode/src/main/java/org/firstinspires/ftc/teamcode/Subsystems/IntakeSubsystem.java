@@ -1,236 +1,209 @@
-
 package org.firstinspires.ftc.teamcode.Subsystems;
 
+import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.hardware.ColorSensor;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DistanceSensor;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.I2cDeviceSynch;
+import com.qualcomm.robotcore.hardware.I2cDeviceSynchDevice;
 import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
+import java.util.ArrayList;
+import java.util.List;
+
+@Config
 public class IntakeSubsystem {
 
     // =========================================
     // HARDWARE
     // =========================================
 
-    private final DcMotor intake;
-    private final DcMotor indexer;
+    private final DcMotorEx intake;
+    private final DcMotorEx indexer;
     private final Servo gate;
 
-    private final ColorSensor colorBottom;
-    private final ColorSensor colorTop;
-
-    private final DistanceSensor distBottom;
-    private final DistanceSensor distTop;
+    private final ColorSensor colorSensorV3;
+    private final DistanceSensor distSensorV3;
 
     // =========================================
-    // CONFIGURACION
+    // POTENCIAS DIRECTAS (SIN PIDF -> AHORRA BATERIA)
     // =========================================
 
-    private static final double GATE_CLOSED = 40.0 / 180.0;
-    private static final double GATE_OPEN = 90.0 / 180.0;
+    public static double INTAKE_LOAD_POWER = 0.90;
+    public static double INDEXER_LOAD_POWER = 0.40;
+    public static double INDEXER_THIRD_PUSH_POWER = 0.65;
 
-    private static final double BOTTOM_DIST_CM = 2.0;
-    private static final double TOP_DIST_CM = 2.0;
+    public static double INTAKE_FEED_POWER = 0.90;
+    public static double INDEXER_FEED_POWER = 0.72;
 
-    private static final int BOTTOM_ALPHA_MIN = 350;
-    private static final int TOP_ALPHA_MIN = 350;
+    // Potencias para reversa (desatascar / escupir pelotas)
+    public static double INTAKE_REVERSE_POWER = -0.85;
+    public static double INDEXER_REVERSE_POWER = -0.70;
 
-    private static final int MAX_BALLS = 4;
+    public static boolean USE_PULSED_FEED = false;
 
-    private static final double INTAKE_POWER = 1.0;
-    private static final double INDEXER_LOAD_POWER = 0.5;
-    private static final double INDEXER_FEED_POWER = 1.0;
-
-    // 0.5 segundos
-    private static final long TOP_STOP_DELAY_NS = 500_000_000L;
+    public static double FEED_ON_SEC = 0.14;
+    public static double FEED_PAUSE_SEC = 0.04;
 
     // =========================================
-    // ESTADOS
+    // UMBRALES DEL SENSOR V3 (SOLO DISTANCIA IR) Y TIEMPOS
     // =========================================
 
-    private int ballCount = 0;
+    public static double GATE_CLOSED = 40.0 / 180.0;
+    public static double GATE_OPEN = 90.0 / 180.0;
+
+    public static double V3_DIST_ENTER_CM = 1.90;
+    public static double V3_DIST_EXIT_CM = 1.94;
+
+    public static int MAX_BALLS = 4;
+    public static int BALLS_TO_STOP_INDEXER = 3;
+
+    public static double GATE_OPEN_DELAY_SEC = 0.09;
+    public static double THIRD_BALL_RISE_DELAY_SEC = 0.65;
+
+    public static double POST_FEED_HOLD_SEC = 0.42;
+
+    public static long DEBOUNCE_NS = 30_000_000L;
+
+    // =========================================
+    // LISTA REAL DE PELOTAS Y ESTADOS
+    // =========================================
+
+    private final List<String> ballList = new ArrayList<>();
 
     private boolean autoIntakeEnabled = false;
     private boolean gateOpen = false;
 
-    private boolean bottomDetected = false;
-    private boolean topDetected = false;
-    private boolean previousBottomDetected = false;
+    private boolean ballDetected = false;
+    private boolean previousBallDetected = false;
 
+    private boolean newBottomBallTrigger = false;
     private boolean wasFeeding = false;
 
-    private long lastBottomCountTime = 0;
-
-    // Temporizador del sensor superior
-    private long topDetectionStartNs = 0;
-    private boolean topStopDelayFinished = false;
+    private long lastCountTime = 0;
+    private long thirdBallDetectedNs = 0;
+    private long feedStartNs = 0;
+    private long feedReleaseNs = 0;
 
     // Telemetria
-    private double bottomCm = 999;
-    private double topCm = 999;
-
-    private int bottomAlpha = 0;
-    private int topAlpha = 0;
-
-    private double intakePower = 0;
-    private double indexerPower = 0;
+    private double sensorCm = 999;
+    private double targetIntakePower = 0;
+    private double targetIndexerPower = 0;
 
     // =========================================
     // CONSTRUCTOR
     // =========================================
 
     public IntakeSubsystem(HardwareMap hardwareMap) {
-
-        // MOTORES
-        intake = hardwareMap.get(
-                DcMotor.class, "intake1"
-        );
-
-        indexer = hardwareMap.get(
-                DcMotor.class, "intake2"
-        );
+        intake = hardwareMap.get(DcMotorEx.class, "intake1");
+        indexer = hardwareMap.get(DcMotorEx.class, "intake2");
 
         intake.setDirection(DcMotor.Direction.REVERSE);
         indexer.setDirection(DcMotor.Direction.FORWARD);
 
-        intake.setZeroPowerBehavior(
-                DcMotor.ZeroPowerBehavior.BRAKE
-        );
+        intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        indexer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        indexer.setZeroPowerBehavior(
-                DcMotor.ZeroPowerBehavior.BRAKE
-        );
+        intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        indexer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
-        intake.setPower(0);
-        indexer.setPower(0);
+        intake.setPower(0.0);
+        indexer.setPower(0.0);
 
-        // GATE
-        gate = hardwareMap.tryGet(
-                Servo.class, "gate"
-        );
-
+        gate = hardwareMap.tryGet(Servo.class, "gate");
         if (gate != null) {
             gate.setDirection(Servo.Direction.REVERSE);
         }
-
         setGate(false);
 
-        // SENSORES
-        colorBottom = hardwareMap.tryGet(
-                ColorSensor.class, "colorV2"
-        );
+        colorSensorV3 = hardwareMap.tryGet(ColorSensor.class, "colorV3");
+        boostSensorPolling(colorSensorV3);
+        distSensorV3 = colorSensorV3 instanceof DistanceSensor ? (DistanceSensor) colorSensorV3 : null;
+    }
 
-        colorTop = hardwareMap.tryGet(
-                ColorSensor.class, "colorV3"
-        );
-
-        distBottom =
-                colorBottom instanceof DistanceSensor
-                        ? (DistanceSensor) colorBottom
-                        : null;
-
-        distTop =
-                colorTop instanceof DistanceSensor
-                        ? (DistanceSensor) colorTop
-                        : null;
+    private void boostSensorPolling(ColorSensor sensor) {
+        if (sensor instanceof I2cDeviceSynchDevice) {
+            Object client = ((I2cDeviceSynchDevice<?>) sensor).getDeviceClient();
+            if (client instanceof I2cDeviceSynch) {
+                ((I2cDeviceSynch) client).setReadWindow(
+                        new I2cDeviceSynch.ReadWindow(0x04, 24, I2cDeviceSynch.ReadMode.REPEAT)
+                );
+            }
+        }
     }
 
     // =========================================
-    // ACTUALIZAR SENSORES
+    // ACTUALIZAR SENSOR V3 Y LISTA
     // =========================================
 
     private void updateSensors(boolean feeding) {
-
         long now = System.nanoTime();
 
-        bottomCm = distBottom != null
-                ? distBottom.getDistance(DistanceUnit.CM)
-                : 999.0;
+        sensorCm = (distSensorV3 != null) ? distSensorV3.getDistance(DistanceUnit.CM) : 999.0;
 
-        topCm = distTop != null
-                ? distTop.getDistance(DistanceUnit.CM)
-                : 999.0;
+        if (distSensorV3 == null) {
+            ballDetected = false;
+        } else if (!ballDetected) {
+            ballDetected = (sensorCm < V3_DIST_ENTER_CM);
+        } else if (sensorCm >= V3_DIST_EXIT_CM) {
+            ballDetected = false;
+        }
 
-        bottomAlpha = colorBottom != null
-                ? colorBottom.alpha()
-                : 0;
+        if (!feeding && ballList.size() < MAX_BALLS) {
+            boolean risingEdge = ballDetected && !previousBallDetected
+                    && (now - lastCountTime > DEBOUNCE_NS);
 
-        topAlpha = colorTop != null
-                ? colorTop.alpha()
-                : 0;
+            double sinceThirdSec = (thirdBallDetectedNs != 0)
+                    ? (now - thirdBallDetectedNs) / 1_000_000_000.0
+                    : 0.0;
+            boolean fourthArrivedPegada = (ballList.size() == BALLS_TO_STOP_INDEXER)
+                    && ballDetected
+                    && (sinceThirdSec >= THIRD_BALL_RISE_DELAY_SEC);
 
-        bottomDetected =
-                colorBottom != null &&
-                        (bottomCm < BOTTOM_DIST_CM ||
-                                bottomAlpha >= BOTTOM_ALPHA_MIN);
+            if (risingEdge || fourthArrivedPegada) {
+                lastCountTime = now;
+                ballList.add("Pelota " + (ballList.size() + 1));
+                newBottomBallTrigger = true;
 
-        topDetected =
-                colorTop != null &&
-                        (topCm < TOP_DIST_CM ||
-                                topAlpha >= TOP_ALPHA_MIN);
-
-        // CONTADOR POR FLANCO ASCENDENTE
-        if (!feeding) {
-
-            if (bottomDetected &&
-                    !previousBottomDetected &&
-                    now - lastBottomCountTime > 180_000_000L) {
-
-                ballCount = Math.min(
-                        MAX_BALLS,
-                        ballCount + 1
-                );
-
-                lastBottomCountTime = now;
+                if (ballList.size() == BALLS_TO_STOP_INDEXER) {
+                    thirdBallDetectedNs = now;
+                }
             }
         }
 
-        previousBottomDetected = bottomDetected;
+        previousBallDetected = ballDetected;
     }
 
     // =========================================
-    // TEMPORIZADOR DEL INDEXER
+    // LOGICA DE INDEXER EN CARGA
     // =========================================
 
     private double getLoadingIndexerPower() {
-
         long now = System.nanoTime();
+        int count = ballList.size();
 
-        // Si ya terminó la espera, mantener parado.
-        if (topStopDelayFinished) {
-            return 0.0;
+        if (count < BALLS_TO_STOP_INDEXER) {
+            return INDEXER_LOAD_POWER;
         }
 
-        // Primera deteccion de pelota arriba.
-        if (topDetected && topDetectionStartNs == 0) {
-            topDetectionStartNs = now;
+        if (count == BALLS_TO_STOP_INDEXER && thirdBallDetectedNs != 0) {
+            double elapsed3 = (now - thirdBallDetectedNs) / 1_000_000_000.0;
+            return (elapsed3 < THIRD_BALL_RISE_DELAY_SEC) ? INDEXER_THIRD_PUSH_POWER : 0.0;
         }
 
-        // Una vez detectada, esperar 0.5 segundos
-        // aunque el sensor deje de detectar.
-        if (topDetectionStartNs != 0) {
-
-            if (now - topDetectionStartNs >=
-                    TOP_STOP_DELAY_NS) {
-
-                topStopDelayFinished = true;
-                return 0.0;
-            }
-        }
-
-        return INDEXER_LOAD_POWER;
+        return 0.0;
     }
 
-    private void resetTopDelay() {
-        topDetectionStartNs = 0;
-        topStopDelayFinished = false;
+    private void resetLoadTimers() {
+        thirdBallDetectedNs = 0;
     }
 
     // =========================================
-    // CONTROL PRINCIPAL
+    // CONTROL PRINCIPAL (SOBRECARGA COMPATIBLE)
     // =========================================
 
     public void update(
@@ -238,132 +211,156 @@ public class IntakeSubsystem {
             boolean manualIntake,
             boolean feed,
             boolean resetCount) {
+        update(autoToggle, manualIntake, feed, resetCount, false);
+    }
 
-        updateSensors(feed);
+    public void update(
+            boolean autoToggle,
+            boolean manualIntake,
+            boolean feed,
+            boolean resetCount,
+            boolean reverse) {
 
-        intakePower = 0;
-        indexerPower = 0;
+        long now = System.nanoTime();
 
-        // =====================================
-        // PRIORIDAD 1: ALIMENTAR PARA DISPARAR
-        // =====================================
+        if (manualIntake || autoIntakeEnabled || reverse) {
+            feedReleaseNs = 0;
+        }
 
         if (feed) {
+            feedReleaseNs = 0;
+        } else if (wasFeeding && feedReleaseNs == 0) {
+            feedReleaseNs = now;
+        }
+
+        boolean inPostFeedHold = (feedReleaseNs != 0)
+                && ((now - feedReleaseNs) / 1_000_000_000.0 < POST_FEED_HOLD_SEC);
+        boolean effectiveFeed = feed || inPostFeedHold;
+
+        updateSensors(effectiveFeed || reverse);
+
+        targetIntakePower = 0.0;
+        targetIndexerPower = 0.0;
+
+        // PRIORIDAD 0: REVERSA (BOTON LIBRE DRIVER 2 - X)
+        if (reverse) {
+            autoIntakeEnabled = false;
+            wasFeeding = false;
+            feedReleaseNs = 0;
+            ballList.clear();
+            resetLoadTimers();
+
+            setGate(false);
+            targetIntakePower = INTAKE_REVERSE_POWER;
+            targetIndexerPower = INDEXER_REVERSE_POWER;
+        }
+        // PRIORIDAD 1: ALIMENTAR PARA DISPARAR (INCLUYE EMPUJE EXTRA DE 0.42s AL SOLTAR)
+        else if (effectiveFeed) {
+            if (!wasFeeding) {
+                feedStartNs = now;
+            }
 
             autoIntakeEnabled = false;
             wasFeeding = true;
-
-            resetTopDelay();
+            resetLoadTimers();
 
             setGate(true);
 
-            intakePower = INTAKE_POWER;
-            indexerPower = INDEXER_FEED_POWER;
+            double feedElapsedSec = (now - feedStartNs) / 1_000_000_000.0;
+            if (feedElapsedSec < GATE_OPEN_DELAY_SEC) {
+                targetIntakePower = 0.0;
+                targetIndexerPower = INDEXER_FEED_POWER;
+            } else {
+                double activeFeedSec = feedElapsedSec - GATE_OPEN_DELAY_SEC;
 
-        } else {
-
-            // Termino de alimentar
-            if (wasFeeding) {
-
-                ballCount = 0;
-                wasFeeding = false;
-
-                resetTopDelay();
-            }
-
-            // =================================
-            // PRIORIDAD 2: CARGA MANUAL
-            // =================================
-
-            if (manualIntake) {
-
-                setGate(false);
-
-                intakePower = INTAKE_POWER;
-                indexerPower = getLoadingIndexerPower();
-
-            }
-
-            // =================================
-            // PRIORIDAD 3: CARGA AUTOMATICA
-            // =================================
-
-            else if (autoIntakeEnabled) {
-
-                setGate(false);
-
-                if (ballCount >= MAX_BALLS) {
-
-                    intakePower = 0;
-                    indexerPower = 0;
-
-                    autoIntakeEnabled = false;
-
+                if (USE_PULSED_FEED) {
+                    double cycle = FEED_ON_SEC + FEED_PAUSE_SEC;
+                    double phase = activeFeedSec % cycle;
+                    if (phase < FEED_ON_SEC) {
+                        targetIntakePower = INTAKE_FEED_POWER;
+                        targetIndexerPower = INDEXER_FEED_POWER;
+                    } else {
+                        targetIntakePower = 0.0;
+                        targetIndexerPower = 0.0;
+                    }
                 } else {
-
-                    intakePower = INTAKE_POWER;
-                    indexerPower = getLoadingIndexerPower();
+                    targetIntakePower = INTAKE_FEED_POWER;
+                    targetIndexerPower = INDEXER_FEED_POWER;
                 }
             }
 
-            // =================================
-            // REPOSO
-            // =================================
+        } else {
+            if (wasFeeding) {
+                ballList.clear();
+                resetLoadTimers();
+                wasFeeding = false;
+                feedReleaseNs = 0;
+            }
 
-            else {
-
+            // PRIORIDAD 2: CARGA MANUAL
+            if (manualIntake) {
+                setGate(false);
+                targetIntakePower = INTAKE_LOAD_POWER;
+                targetIndexerPower = getLoadingIndexerPower();
+            }
+            // PRIORIDAD 3: CARGA AUTOMATICA
+            else if (autoIntakeEnabled) {
                 setGate(false);
 
-                intakePower = 0;
-                indexerPower = 0;
+                if (ballList.size() >= MAX_BALLS) {
+                    targetIntakePower = 0.0;
+                    targetIndexerPower = 0.0;
+                    autoIntakeEnabled = false;
+                } else {
+                    targetIntakePower = INTAKE_LOAD_POWER;
+                    targetIndexerPower = getLoadingIndexerPower();
+                }
+            }
+            // REPOSO
+            else {
+                setGate(false);
+                targetIntakePower = 0.0;
+                targetIndexerPower = 0.0;
             }
         }
 
-        // Aplicar potencias
-        intake.setPower(intakePower);
-        indexer.setPower(indexerPower);
+        intake.setPower(targetIntakePower);
+        indexer.setPower(targetIndexerPower);
     }
 
     // =========================================
-    // AUTO INTAKE
+    // CONSUMIR PULSO DE VIBRACION
+    // =========================================
+
+    public boolean consumeBottomBallTrigger() {
+        if (newBottomBallTrigger) {
+            newBottomBallTrigger = false;
+            return true;
+        }
+        return false;
+    }
+
+    // =========================================
+    // AUTO INTAKE / RESET / GATE
     // =========================================
 
     public void toggleAutoIntake() {
-
-        if (!autoIntakeEnabled) {
-
-            if (ballCount >= MAX_BALLS) {
-                ballCount = 0;
-            }
-
-            resetTopDelay();
+        if (!autoIntakeEnabled && ballList.size() >= MAX_BALLS) {
+            ballList.clear();
+            resetLoadTimers();
         }
-
         autoIntakeEnabled = !autoIntakeEnabled;
     }
 
-    // =========================================
-    // REINICIAR CONTADOR
-    // =========================================
-
     public void resetCount() {
-        ballCount = 0;
-        resetTopDelay();
+        ballList.clear();
+        resetLoadTimers();
     }
 
-    // =========================================
-    // GATE
-    // =========================================
-
     public void setGate(boolean open) {
-
         gateOpen = open;
-
         if (gate != null) {
-
-            gate.setPosition(
-                    open ? GATE_OPEN : GATE_CLOSED
-            );
+            gate.setPosition(open ? GATE_OPEN : GATE_CLOSED);
         }
     }
 
@@ -371,86 +368,37 @@ public class IntakeSubsystem {
     // GETTERS
     // =========================================
 
-    public boolean isAutoIntakeEnabled() {
-        return autoIntakeEnabled;
-    }
-
-    public int getBallCount() {
-        return ballCount;
-    }
-
-    public boolean isGateOpen() {
-        return gateOpen;
-    }
-
-    public boolean isBottomDetected() {
-        return bottomDetected;
-    }
-
-    public boolean isTopDetected() {
-        return topDetected;
-    }
-
-    public double getBottomCm() {
-        return bottomCm;
-    }
-
-    public double getTopCm() {
-        return topCm;
-    }
-
-    public int getBottomAlpha() {
-        return bottomAlpha;
-    }
-
-    public int getTopAlpha() {
-        return topAlpha;
-    }
-
-    public double getIntakePower() {
-        return intakePower;
-    }
-
-    public double getIndexerPower() {
-        return indexerPower;
-    }
-
-    public boolean isTopStopDelayFinished() {
-        return topStopDelayFinished;
-    }
-
-    public double getTopDelayRemainingSeconds() {
-
-        if (topStopDelayFinished) {
-            return 0.0;
-        }
-
-        if (topDetectionStartNs == 0) {
-            return 0.5;
-        }
-
-        double elapsed =
-                (System.nanoTime() - topDetectionStartNs)
-                        / 1_000_000_000.0;
-
-        return Math.max(0.0, 0.5 - elapsed);
-    }
+    public boolean isAutoIntakeEnabled() { return autoIntakeEnabled; }
+    public int getBallCount() { return ballList.size(); }
+    public List<String> getBallList() { return ballList; }
+    public boolean isGateOpen() { return gateOpen; }
+    public boolean isBottomDetected() { return ballDetected; }
+    public boolean isTopDetected() { return ballDetected; }
+    public double getBottomCm() { return sensorCm; }
+    public double getTopCm() { return sensorCm; }
+    public int getBottomAlpha() { return 0; }
+    public int getTopAlpha() { return 0; }
+    public double getIntakeActualTPS() { return intake.getVelocity(); }
+    public double getIndexerActualTPS() { return indexer.getVelocity(); }
+    public double getIntakePower() { return intake.getPower(); }
+    public double getIndexerPower() { return indexer.getPower(); }
+    public boolean isIndexerLoadFinished() { return ballList.size() >= BALLS_TO_STOP_INDEXER && targetIndexerPower == 0.0; }
 
     // =========================================
     // STOP
     // =========================================
 
     public void stop() {
-
         autoIntakeEnabled = false;
+        wasFeeding = false;
+        feedReleaseNs = 0;
+        targetIntakePower = 0.0;
+        targetIndexerPower = 0.0;
 
-        intakePower = 0;
-        indexerPower = 0;
+        intake.setPower(0.0);
+        indexer.setPower(0.0);
 
-        intake.setPower(0);
-        indexer.setPower(0);
-
-        resetTopDelay();
+        resetLoadTimers();
         setGate(false);
     }
 }

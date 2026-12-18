@@ -718,15 +718,15 @@ public class BioBuzzInterpolationTeleOp extends OpMode {
         double dashY = y - FIELD_HALF;
 
         // Objetivo activo segun la zona (Tag 37 abajo vs Tag 30 arriba)
-        double activeGoalX = oppositeSide
-                ? TurretAimControllerV77.TAG30_X
-                : TurretAimControllerV77.TAG37_X;
-        double activeGoalY = oppositeSide
-                ? TurretAimControllerV77.TAG30_Y
-                : TurretAimControllerV77.TAG37_Y;
+//        double activeGoalX = oppositeSide
+//                ? TurretAimControllerV77.TAG30_X
+//                : TurretAimControllerV77.TAG36_X;
+//        double activeGoalY = oppositeSide
+//                ? TurretAimControllerV77.TAG30_Y
+//                : TurretAimControllerV77.TAG36_Y;
 
-        double goalDashX = activeGoalX - FIELD_HALF;
-        double goalDashY = activeGoalY - FIELD_HALF;
+//        double goalDashX = activeGoalX - FIELD_HALF;
+//        double goalDashY = activeGoalY - FIELD_HALF;
         double headingRad = Math.toRadians(heading);
 
         boolean readyToFire = tracking
@@ -736,13 +736,13 @@ public class BioBuzzInterpolationTeleOp extends OpMode {
         Canvas c = packet.fieldOverlay();
 
         // Linea de tiro al Tag activo (Verde si esta listo, Amarilla si no)
-        c.setStroke(readyToFire ? "#22C55E" : "#EAB308")
-                .setStrokeWidth(2)
-                .strokeLine(dashX, dashY, goalDashX, goalDashY);
-
-        // Circulo del Tag objetivo activo
-        c.setFill("#16A34A")
-                .fillCircle(goalDashX, goalDashY, 4);
+//        c.setStroke(readyToFire ? "#22C55E" : "#EAB308")
+//                .setStrokeWidth(2)
+//                .strokeLine(dashX, dashY, goalDashX, goalDashY);
+//
+//        // Circulo del Tag objetivo activo
+//        c.setFill("#16A34A")
+//                .fillCircle(goalDashX, goalDashY, 4);
 
         // Chasis Robot
         c.setStroke("#2563EB")

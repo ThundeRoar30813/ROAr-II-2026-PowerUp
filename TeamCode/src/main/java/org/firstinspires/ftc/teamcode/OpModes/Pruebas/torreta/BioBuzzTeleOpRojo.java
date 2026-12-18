@@ -4,34 +4,44 @@ import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.canvas.Canvas;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.Subsystems.*;
 import org.firstinspires.ftc.teamcode.Commands.drive.MecanumDriveCmd;
 import org.firstinspires.ftc.teamcode.Commands.intake.IntakeCommand;
+import org.firstinspires.ftc.teamcode.Commands.rampa.RampaCommand;
 import org.firstinspires.ftc.teamcode.Commands.turret.TurretVisionV5;
 import org.firstinspires.ftc.teamcode.Commands.turret.TurretAimControllerV77;
 
+
+@Disabled
 @TeleOp(name = "BIOBUZZ TELEOP - ROJO", group = "Competencia")
 public class BioBuzzTeleOpRojo extends OpMode {
 
-    public static double START_X = 48.0;
-    public static double START_Y = 6.0;
+    public static double START_X = 46.0;
+    public static double START_Y = 10.0;
     public static double START_HEADING = 90.0;
 
     public static double FIELD_SIZE = 144.0;
     public static double FIELD_MID_Y = 72.0;
     private static final double FIELD_HALF = 72.0;
 
-    public static double RED_SPLIT_X_BOTTOM = 55.8; // Entre 34 (50.71) y 37 (60.89)
-    public static double RED_SPLIT_X_TOP = 56.6;    // Entre 33 (50.33) y 30 (62.96)
-    public static double ZONE_HYSTERESIS = 1.5;
+    // Coordenadas exactas Pedro Pathing - Alianza Roja
+    public static double TAG36_X = 60.18, TAG36_Y = 57.68; // Abajo Izquierda
+    public static double TAG35_X = 55.59, TAG35_Y = 56.34; // Abajo Derecha
+    public static double TAG31_X = 59.99, TAG31_Y = 82.95; // Arriba Izquierda
+    public static double TAG32_X = 55.21, TAG32_Y = 83.15; // Arriba Derecha
+
+    public static double RED_SPLIT_X_BOTTOM = 57.9;
+    public static double RED_SPLIT_X_TOP = 57.6;
+    public static double ZONE_HYSTERESIS = 2.0;
 
     public static double IDLE_TPS = 600.0;
     public static double RT_THRESHOLD = 0.20;
     public static double HOOD_HYSTERESIS = 0.15;
-    public static double MAX_TABLE_DISTANCE_IN = 36.0;
+    public static double MAX_TABLE_DISTANCE_IN = 144.0;
 
     private DriveSubsystem drive;
     private MecanumDriveCmd driveCmd;
@@ -42,11 +52,15 @@ public class BioBuzzTeleOpRojo extends OpMode {
     private IntakeCommand intakeCmd;
     private ShooterSubsystem shooter;
     private HoodSubsystem hood;
+    private RampaSubsystem rampa;
+    private RampaCommand rampaCmd;
     private FtcDashboard dashboard;
 
     private boolean isUpperHalf = false;
     private boolean isRightSide = false;
-    private int selectedTag = 37;
+    private int selectedTag = 36;
+    private String poseSource = "DEFAULT";
+    private String relocStatus = "LISTO";
 
     private boolean tracking = false;
     private boolean previousB = false;
@@ -54,6 +68,9 @@ public class BioBuzzTeleOpRojo extends OpMode {
     private boolean previousBack = false;
     private boolean previousUp = false;
     private boolean previousDown = false;
+    private boolean previousLeft = false;
+    private boolean previousRight = false;
+    private boolean previousRelocalize = false;
 
     private int hoodLevel = 3;
     private double globalTPSOffset = 0.0;
@@ -67,7 +84,22 @@ public class BioBuzzTeleOpRojo extends OpMode {
     @Override
     public void init() {
         drive = new DriveSubsystem(hardwareMap);
-        drive.setInitialPose(START_X, START_Y, START_HEADING);
+
+        // Si viene de Autonomo (incluso si se corto por tiempo o choque), hereda su ultima pose real
+        double initX = START_X;
+        double initY = START_Y;
+        double initH = START_HEADING;
+        if (PoseStorage.hasAutoPose
+                && PoseStorage.autoEndX >= 0.0 && PoseStorage.autoEndX <= FIELD_SIZE
+                && PoseStorage.autoEndY >= 0.0 && PoseStorage.autoEndY <= FIELD_SIZE) {
+            initX = PoseStorage.autoEndX;
+            initY = PoseStorage.autoEndY;
+            initH = PoseStorage.autoEndHeadingDeg;
+            poseSource = "AUTONOMO";
+        } else {
+            poseSource = "DEFAULT";
+        }
+        drive.setInitialPose(initX, initY, initH);
 
         driveCmd = new MecanumDriveCmd(
                 drive,
@@ -81,11 +113,18 @@ public class BioBuzzTeleOpRojo extends OpMode {
         aim = new TurretAimControllerV77(drive, turret, vision);
         aim.setMode(TurretAimControllerV77.Mode.COMBINED);
 
-        selectedTag = 37;
+        // Selecciona cuadrante y Tag segun la pose inicial (Auto o Default)
+        isUpperHalf = (initY > FIELD_MID_Y);
+        double splitX = isUpperHalf ? RED_SPLIT_X_TOP : RED_SPLIT_X_BOTTOM;
+        isRightSide = (initX > splitX);
+        selectedTag = !isUpperHalf ? (isRightSide ? 35 : 36) : (isRightSide ? 32 : 31);
         vision.setSelectedTag(selectedTag);
 
         intake = new IntakeSubsystem(hardwareMap);
         intakeCmd = new IntakeCommand(intake);
+
+        rampa = new RampaSubsystem(hardwareMap);
+        rampaCmd = new RampaCommand(rampa);
 
         shooter = new ShooterSubsystem(hardwareMap);
         shooter.setTargetTPS(IDLE_TPS);
@@ -97,22 +136,38 @@ public class BioBuzzTeleOpRojo extends OpMode {
 
         dashboard = FtcDashboard.getInstance();
 
-        telemetry.addLine("BIOBUZZ TELEOP ROJO LISTO");
-        telemetry.addLine("Abajo: Izq 37 / Der 34 | Arriba: Izq 30 / Der 33");
+        telemetry.addLine("BIOBUZZ TELEOP ROJO LISTO [" + poseSource + "]");
+        telemetry.addData("Pose Inicial", "X: %.1f | Y: %.1f | H: %.1f° | Tag: %d",
+                initX, initY, initH, selectedTag);
+        telemetry.addLine("G2 B: Activar/Pausar Torreta | G1 D-Pad Abajo: Reubicar con Tag");
         telemetry.update();
     }
 
     @Override
     public void start() {
-        isUpperHalf = false;
-        isRightSide = false;
-        selectedTag = 37;
         vision.setSelectedTag(selectedTag);
         vision.start();
 
+        rampaCmd.subir();
+
         shooter.setTargetTPS(IDLE_TPS);
         shooter.setEnabled(true);
+
+        // Arranca con la torreta centrada en 0° (Home) para evitar saltos; presiona G2 B para activar rastreo
+        turret.clearFault();
+        turret.enableHold();
+        turret.setTarget(0.0);
         tracking = false;
+    }
+
+    private double[] getActiveTagCoords(int tagId) {
+        switch (tagId) {
+            case 35: return new double[]{TAG35_X, TAG35_Y};
+            case 31: return new double[]{TAG31_X, TAG31_Y};
+            case 32: return new double[]{TAG32_X, TAG32_Y};
+            case 36:
+            default: return new double[]{TAG36_X, TAG36_Y};
+        }
     }
 
     private void updateZoneAndTag() {
@@ -133,13 +188,61 @@ public class BioBuzzTeleOpRojo extends OpMode {
             if (x > splitX + ZONE_HYSTERESIS) isRightSide = true;
         }
 
+        int nextTag;
         if (!isUpperHalf) {
-            selectedTag = isRightSide ? 34 : 37;
+            nextTag = isRightSide ? 35 : 36;
         } else {
-            selectedTag = isRightSide ? 33 : 30;
+            nextTag = isRightSide ? 32 : 31;
         }
 
-        vision.setSelectedTag(selectedTag);
+        if (nextTag != selectedTag) {
+            selectedTag = nextTag;
+            vision.setSelectedTag(selectedTag);
+            aim.resetVisionLock();
+        }
+    }
+
+    private void checkOdometryRelocalize() {
+        boolean relocBtn = gamepad1.dpad_down;
+        if (relocBtn && !previousRelocalize) {
+            if (vision.hasTarget()) {
+                double distM = vision.getDistanceToTagMeters();
+                if (Double.isFinite(distM) && distM > 0.2 && distM < 4.5) {
+                    double distIn = distM * 39.3700787;
+                    double[] tagCoords = getActiveTagCoords(selectedTag);
+
+                    double heading = drive.getHeadingDegrees();
+                    double turretAngle = turret.getAngle();
+                    double tx = vision.getTx();
+
+                    double angleToTagDeg = heading + (TurretAimControllerV77.TURRET_DIRECTION_SIGN * turretAngle)
+                            + (TurretAimControllerV77.TX_SIGN * tx);
+                    double rad = Math.toRadians(angleToTagDeg);
+
+                    double correctedX = tagCoords[0] - distIn * Math.cos(rad);
+                    double correctedY = tagCoords[1] - distIn * Math.sin(rad);
+
+                    // Proteccion anti-salto: solo corrige si cae en cancha y a <= 30 in de su pose actual
+                    double jumpDist = Math.hypot(correctedX - drive.getX(), correctedY - drive.getY());
+                    if (correctedX >= 0.0 && correctedX <= FIELD_SIZE
+                            && correctedY >= 0.0 && correctedY <= FIELD_SIZE
+                            && jumpDist <= 30.0) {
+                        drive.setInitialPose(correctedX, correctedY, heading);
+                        aim.resetVisionLock();
+                        poseSource = "REUBICADO (TAG " + selectedTag + ")";
+                        relocStatus = String.format("OK -> (%.1f, %.1f)", correctedX, correctedY);
+                        gamepad1.rumble(0.8, 0.8, 150);
+                    } else {
+                        relocStatus = String.format("RECHAZADO (SALTO %.0f in)", jumpDist);
+                    }
+                } else {
+                    relocStatus = "DISTANCIA INVALIDA";
+                }
+            } else {
+                relocStatus = "SIN TAG VISIBLE";
+            }
+        }
+        previousRelocalize = relocBtn;
     }
 
     private void updateTPSAdjustment() {
@@ -149,6 +252,23 @@ public class BioBuzzTeleOpRojo extends OpMode {
         if (down && !previousDown) globalTPSOffset -= 2.0;
         previousUp = up;
         previousDown = down;
+    }
+
+    private void updateRampaControls() {
+        boolean downRamp = gamepad2.dpad_left;
+        boolean upRamp = gamepad2.dpad_right;
+
+        if (downRamp && !previousLeft) {
+            rampaCmd.bajar();
+        }
+        if (upRamp && !previousRight) {
+            rampaCmd.subir();
+        }
+
+        previousLeft = downRamp;
+        previousRight = upRamp;
+
+        rampaCmd.execute();
     }
 
     private void updateInterpolation() {
@@ -191,11 +311,15 @@ public class BioBuzzTeleOpRojo extends OpMode {
         boolean home = gamepad2.start;
         boolean reset = gamepad2.back;
 
-        if (reset && !previousBack) turret.clearFault();
+        if (reset && !previousBack) {
+            turret.clearFault();
+            aim.resetVisionLock();
+        }
 
         if (home && !previousStart) {
             if (aim.isEnabled()) aim.disable();
             tracking = false;
+            turret.clearFault();
             turret.enableHold();
             turret.setTarget(0.0);
         }
@@ -207,6 +331,8 @@ public class BioBuzzTeleOpRojo extends OpMode {
                 turret.enableHold();
                 turret.setTarget(turret.getAngle());
             } else {
+                turret.clearFault();
+                aim.resetVisionLock();
                 aim.enable();
                 tracking = aim.isEnabled();
             }
@@ -232,15 +358,19 @@ public class BioBuzzTeleOpRojo extends OpMode {
         drive.update();
 
         updateTPSAdjustment();
+        updateRampaControls();
         updateZoneAndTag();
         vision.update();
+        checkOdometryRelocalize();
         updateTurretControls();
 
         intakeCmd.execute(
                 gamepad2.y,
                 gamepad2.right_bumper,
                 gamepad2.a,
-                gamepad2.left_bumper
+                gamepad2.left_bumper,
+                gamepad1,
+                gamepad2
         );
 
         updateInterpolation();
@@ -257,17 +387,21 @@ public class BioBuzzTeleOpRojo extends OpMode {
         shooter.update();
 
         telemetry.addLine("=== BIOBUZZ TELEOP ROJO ===");
-        telemetry.addData("Pose", "X: %.1f | Y: %.1f | H: %.1f°",
+        telemetry.addData("Pose [" + poseSource + "]", "X: %.1f | Y: %.1f | H: %.1f°",
                 drive.getX(), drive.getY(), drive.getHeadingDegrees());
+        telemetry.addData("Reubicar (G1 DPad Abajo)", relocStatus);
         telemetry.addData("Zona", "%s - %s",
                 isUpperHalf ? "ARRIBA" : "ABAJO",
                 isRightSide ? "DERECHA" : "IZQUIERDA");
-        telemetry.addData("Tag Activo", "%d (Visible: %s)", selectedTag, vision.hasTarget());
-        telemetry.addData("Turret Error", "%.2f° (Ready: %s)",
-                turret.getError(), turret.isReadyToShoot(2.5));
+        telemetry.addData("Torreta (G2 B)", tracking ? "ACTIVA (" + aim.getStatus() + ")" : "PAUSADA / HOLD");
+        telemetry.addData("Tag Activo", "%d (Visible: %s | Tx: %.1f°)",
+                selectedTag, vision.hasTarget(), vision.getTx());
+        telemetry.addData("Turret Error", "%.2f° (Offset Vis: %.1f°)",
+                turret.getError(), aim.getVisionOffset());
         telemetry.addData("Shooter TPS", "%.0f / %.0f (Offset %+.0f)",
                 shooter.getActualTPS(), shooter.getTargetTPS(), globalTPSOffset);
         telemetry.addData("Hood Level", "%d / 5", hoodLevel);
+        telemetry.addData("Rampa", "%s (Ticks: %d)", rampa.getStatus(), rampa.getTicks());
         telemetry.addData("Pelotas", intake.getBallCount());
         telemetry.update();
 
@@ -286,10 +420,9 @@ public class BioBuzzTeleOpRojo extends OpMode {
         }
         c.setStroke("#EF3340").setStrokeWidth(2).strokeRect(-72, -72, 144, 144);
 
-        double gx = TurretAimControllerV77.TAG37_X, gy = TurretAimControllerV77.TAG37_Y;
-        if (selectedTag == 34) { gx = TurretAimControllerV77.TAG34_X; gy = TurretAimControllerV77.TAG34_Y; }
-        else if (selectedTag == 30) { gx = TurretAimControllerV77.TAG30_X; gy = TurretAimControllerV77.TAG30_Y; }
-        else if (selectedTag == 33) { gx = TurretAimControllerV77.TAG33_X; gy = TurretAimControllerV77.TAG33_Y; }
+        double[] tagCoords = getActiveTagCoords(selectedTag);
+        double gx = tagCoords[0];
+        double gy = tagCoords[1];
 
         double rx = drive.getX() - FIELD_HALF;
         double ry = drive.getY() - FIELD_HALF;
@@ -301,9 +434,12 @@ public class BioBuzzTeleOpRojo extends OpMode {
         c.setStroke("#3B82F6").setStrokeWidth(3).strokeLine(rx, ry, rx + 14 * Math.cos(hRad), ry + 14 * Math.sin(hRad));
 
         packet.put("Alianza", "ROJO");
+        packet.put("Pose Source", poseSource);
+        packet.put("Torreta Activa", tracking);
         packet.put("Tag Activo", selectedTag);
         packet.put("TPS Target", shooter.getTargetTPS());
         packet.put("TPS Real", shooter.getActualTPS());
+        packet.put("Rampa", rampa.getStatus());
         dashboard.sendTelemetryPacket(packet);
     }
 
@@ -311,6 +447,7 @@ public class BioBuzzTeleOpRojo extends OpMode {
     public void stop() {
         if (shooter != null) shooter.stop();
         if (intakeCmd != null) intakeCmd.stop();
+        if (rampaCmd != null) rampaCmd.stop();
         if (aim != null) aim.disable();
         if (vision != null) vision.stop();
         if (turret != null) { turret.setVelocityFeedforward(0); turret.disable(); }

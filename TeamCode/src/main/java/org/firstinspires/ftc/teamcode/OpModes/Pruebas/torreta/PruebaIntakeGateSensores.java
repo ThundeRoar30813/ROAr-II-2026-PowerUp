@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.OpModes.Pruebas.torreta;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.ColorSensor;
@@ -10,6 +11,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
+@Disabled
 @TeleOp(name = "Prueba Intake Gate Sensores primeeeeeee")
 public class PruebaIntakeGateSensores extends OpMode {
 

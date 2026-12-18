@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.OpModes.Pruebas.torreta;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -8,6 +9,7 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.Subsystems.TurretSubsystemV4;
+
 
 @TeleOp(name = "CALIBRACION LIMITES TORRETA")
 public class TurretLimitCalibration extends OpMode {
@@ -28,7 +30,7 @@ public class TurretLimitCalibration extends OpMode {
     @Override
     public void init() {
         motor = hardwareMap.get(DcMotorEx.class, "turret");
-        encoder = hardwareMap.get(DcMotorEx.class, "mfl");
+        encoder = hardwareMap.get(DcMotorEx.class, "mbl");
 
         motor.setDirection(DcMotorSimple.Direction.FORWARD);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);

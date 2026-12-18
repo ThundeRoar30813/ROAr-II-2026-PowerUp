@@ -1,17 +1,18 @@
 package org.firstinspires.ftc.teamcode.Subsystems;
 
+import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.Range;
 
+@Config
 public class TurretSubsystemV4 {
 
-    // Límites calibrados con 5° de margen de seguridad para cables:
-    // Derecha física = -167° (seguro: -162°) | Izquierda física = +73.57° (seguro: +68.5°)
-    public static double MIN_ANGLE_DEG = -88.0;
-    public static double MAX_ANGLE_DEG = 192.5;
+    // Limite seguro real antes de que el cable frene la torreta en -63°
+    public static double MIN_ANGLE_DEG = -58.0;
+    public static double MAX_ANGLE_DEG = 160.5;
 
     public static double TICKS_PER_REV = 8192.0;
     public static double GEAR_RATIO = 95.0 / 15.0;
@@ -19,22 +20,21 @@ public class TurretSubsystemV4 {
     public static double ENCODER_SIGN = 1.0;
     public static double MOTOR_SIGN = 1.0;
 
-    // PID ajustado para seguimiento rápido sin oscilaciones
-    public double kP = 0.045;
-    public double kD = 0.0035;
-    public double kS = 0.0;
+    // PID + Feedforward amortiguados para eliminar la oscilacion al girar
+    public static double kP = 0.058;
+    public static double kD = 0.0042;
+    public static double kS = 0.0;
 
     public double maxPower = 1.0;
-    public double toleranceDeg = 1.0;
+    public static double toleranceDeg = 1.8;
 
-    // Feedforward ajustado para goBILDA 435 RPM + reducción 95/15 (~412 deg/s máx)
-    public double kV = 0.0034;
-    public double maxFeedforwardPower = 0.85;
+    public static double kV = 0.0024;
+    public static double maxFeedforwardPower = 0.80;
 
-    private static final double STALL_TIMEOUT_S = 1.5;
-    private static final double STALL_MIN_POWER = 0.18;
-    private static final double STALL_MIN_ERROR = 5.0;
-    private static final double STALL_MIN_PROGRESS = 0.5;
+    private static final double STALL_TIMEOUT_S = 2.5;
+    private static final double STALL_MIN_POWER = 0.25;
+    private static final double STALL_MIN_ERROR = 8.0;
+    private static final double STALL_MIN_PROGRESS = 1.0;
 
     private final DcMotorEx motor;
     private final DcMotorEx encoder;
@@ -57,7 +57,7 @@ public class TurretSubsystemV4 {
 
     public TurretSubsystemV4(HardwareMap hardwareMap) {
         motor = hardwareMap.get(DcMotorEx.class, "turret");
-        encoder = hardwareMap.get(DcMotorEx.class, "mfl");
+        encoder = hardwareMap.get(DcMotorEx.class, "mbl");
 
         motor.setDirection(DcMotorSimple.Direction.REVERSE);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -113,10 +113,9 @@ public class TurretSubsystemV4 {
 
     public boolean isAtLimit() {
         double angle = getAngle();
-        return angle <= (MIN_ANGLE_DEG + 1.5) || angle >= (MAX_ANGLE_DEG - 1.5);
+        return angle <= (MIN_ANGLE_DEG + 2.0) || angle >= (MAX_ANGLE_DEG - 2.0);
     }
 
-    // Devuelve true SOLO cuando la torreta está alineada al objetivo y no está topada en cables
     public boolean isReadyToShoot(double maxErrorDeg) {
         return enabled && !fault && Math.abs(getError()) <= maxErrorDeg;
     }
@@ -131,7 +130,7 @@ public class TurretSubsystemV4 {
             velocityFeedforwardDegS = 0;
             return;
         }
-        velocityFeedforwardDegS = Range.clip(degreesPerSecond, -450, 450);
+        velocityFeedforwardDegS = Range.clip(degreesPerSecond, -400, 400);
     }
 
     public void enableHold() {
@@ -192,14 +191,14 @@ public class TurretSubsystemV4 {
         double rawVelocity = (angle - lastAngle) / dt;
         lastAngle = angle;
 
-        velocityDegS = (0.65 * velocityDegS) + (0.35 * rawVelocity);
+        velocityDegS = (0.78 * velocityDegS) + (0.22 * rawVelocity);
 
         if (!enabled || fault) {
             applyPower(0);
             return;
         }
 
-        if (angle < (MIN_ANGLE_DEG - 4.0) || angle > (MAX_ANGLE_DEG + 4.0)) {
+        if (angle < (MIN_ANGLE_DEG - 8.0) || angle > (MAX_ANGLE_DEG + 8.0)) {
             setFault("ANGLE_OUT_OF_RANGE");
             return;
         }
@@ -220,9 +219,8 @@ public class TurretSubsystemV4 {
                 maxFeedforwardPower
         );
 
-        // Cortar el feedforward si ya estamos en el límite y el FF intenta empujar más allá
-        if ((angle <= MIN_ANGLE_DEG + 2.0 && ffPower < 0) ||
-                (angle >= MAX_ANGLE_DEG - 2.0 && ffPower > 0)) {
+        if ((angle <= MIN_ANGLE_DEG + 3.0 && ffPower < 0) ||
+                (angle >= MAX_ANGLE_DEG - 3.0 && ffPower > 0)) {
             ffPower = 0;
         }
 
@@ -233,8 +231,8 @@ public class TurretSubsystemV4 {
         }
 
         if (Math.abs(error) <= toleranceDeg &&
-                Math.abs(velocityFeedforwardDegS) < 3.0 &&
-                Math.abs(velocityDegS) < 8.0) {
+                Math.abs(velocityFeedforwardDegS) < 4.0 &&
+                Math.abs(velocityDegS) < 10.0) {
             command = 0;
         }
 
@@ -252,9 +250,11 @@ public class TurretSubsystemV4 {
         }
 
         // =====================================
-        // DETECCIÓN DE STALL (ATASCO)
+        // DETECCIÓN DE STALL (SOLO EN ZONA CENTRAL, NO EN BORDES DE CABLE)
         // =====================================
-        if (Math.abs(command) >= STALL_MIN_POWER &&
+        boolean nearEdge = angle <= (MIN_ANGLE_DEG + 8.0) || angle >= (MAX_ANGLE_DEG - 8.0);
+        if (!nearEdge &&
+                Math.abs(command) >= STALL_MIN_POWER &&
                 Math.abs(error) >= STALL_MIN_ERROR) {
 
             if (Math.abs(angle - stallReferenceAngle) >= STALL_MIN_PROGRESS) {

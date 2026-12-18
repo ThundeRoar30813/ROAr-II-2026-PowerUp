@@ -1,4 +1,3 @@
-
 package org.firstinspires.ftc.teamcode.Commands.drive;
 
 import java.util.function.DoubleSupplier;
@@ -16,6 +15,7 @@ public class MecanumDriveCmd {
     private final DoubleSupplier turn;
 
     public static double DEADBAND = 0.05;
+    private double speedScale = 1.0;
 
     public MecanumDriveCmd(
             DriveSubsystem drive,
@@ -29,14 +29,17 @@ public class MecanumDriveCmd {
         this.turn = turn;
     }
 
+    public void setSpeedScale(double scale) {
+        this.speedScale = Range.clip(scale, 0.1, 1.0);
+    }
+
     private double applyDeadband(double value) {
         return Math.abs(value) < DEADBAND
                 ? 0.0
-                : Range.clip(value, -1.0, 1.0);
+                : Range.clip(value, -1.0, 1.0) * speedScale;
     }
 
     public void execute() {
-
         drive.drive(
                 applyDeadband(forward.getAsDouble()),
                 applyDeadband(strafe.getAsDouble()),

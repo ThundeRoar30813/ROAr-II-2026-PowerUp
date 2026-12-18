@@ -1,11 +1,13 @@
 package org.firstinspires.ftc.teamcode.OpModes.Pruebas.torreta;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.Range;
+
 
 @TeleOp(name = "Calibracion Rampa", group = "FTC")
 public class rampa extends OpMode {
@@ -22,7 +24,7 @@ public class rampa extends OpMode {
 
     // POSICIONES OBJETIVO CALIBRADAS
     private static final int TICKS_ARRIBA = 0;
-    private static final int TICKS_OBJETIVO = 5884; // Tu medida exacta (135.57 deg)
+    private static final int TICKS_OBJETIVO = 5784; // Tu medida exacta (135.57 deg)
 
     // PARAMETROS DEL CONTROL AUTOMATICO (Proporcional)
     private static final double KP = 0.0008;        // Suaviza la llegada para no pasarse

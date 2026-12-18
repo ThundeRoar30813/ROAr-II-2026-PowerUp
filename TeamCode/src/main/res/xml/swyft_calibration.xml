@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Calibrations>
+    <!-- SWYFT USB AprilTag Camera SKU SR-CAMERA-OV9281-USBC-01 -->
+    <Camera vid="0x0BDA" pid="0x3035">
+        <Calibration size="1280, 800"
+            focalLength="799.494952f, 799.832060f"
+            principalPoint="644.011016f, 447.804766f"
+            distortionCoefficients="-0.08158965, 0.08184872, 0.00036991, 0.00062691, -0.06238985, 0, 0, 0"/>
+    </Camera>
+</Calibrations>

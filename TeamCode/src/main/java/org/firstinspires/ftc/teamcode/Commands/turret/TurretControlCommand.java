@@ -9,7 +9,7 @@ public class TurretControlCommand {
     public static double FIELD_MID_X = 72.0;
     public static double SPLIT_HYSTERESIS_IN = 1.5;
 
-    public static int LEFT_SIDE_TAG_ID = 37;
+    public static int LEFT_SIDE_TAG_ID = 36;
     public static int RIGHT_SIDE_TAG_ID = 35;
 
     public static double TEST_POWER = 1.0;

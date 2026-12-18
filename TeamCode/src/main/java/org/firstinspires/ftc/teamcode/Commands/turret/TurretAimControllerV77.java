@@ -1,10 +1,12 @@
 package org.firstinspires.ftc.teamcode.Commands.turret;
 
+import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.Subsystems.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.Subsystems.TurretSubsystemV4;
 
+@Config
 public class TurretAimControllerV77 {
 
     public enum Mode {
@@ -18,79 +20,78 @@ public class TurretAimControllerV77 {
     private final TurretVisionV5 vision;
 
     // ==========================================
-    // APRILTAGS ALIANZA ROJA
+    // APRILTAGS ALIANZA ROJA (COORDENADAS PEDRO PATHING)
     // ==========================================
-    public static double TAG37_X = 60.897345045022966;
-    public static double TAG37_Y = 62.16307045879971;
+    public static double TAG36_X = 60.18;
+    public static double TAG36_Y = 57.68;
 
-    public static double TAG34_X = 50.71;
-    public static double TAG34_Y = 56.15;
+    public static double TAG35_X = 55.59;
+    public static double TAG35_Y = 56.34;
 
-    public static double TAG30_X = 62.96;
-    public static double TAG30_Y = 84.29;
+    public static double TAG31_X = 59.99;
+    public static double TAG31_Y = 82.95;
 
-    public static double TAG33_X = 50.33;
-    public static double TAG33_Y = 82.95;
-
-    // ==========================================
-    // APRILTAGS ALIANZA AZUL
-    // ==========================================
-    public static double TAG41_X = 89.95;
-    public static double TAG41_Y = 57.11;
-
-    public static double TAG38_X = 78.08;
-    public static double TAG38_Y = 55.58;
-
-    public static double TAG42_X = 89.00;
-    public static double TAG42_Y = 82.57;
-
-    public static double TAG45_X = 77.89;
-    public static double TAG45_Y = 81.42;
+    public static double TAG32_X = 55.21;
+    public static double TAG32_Y = 83.15;
 
     // ==========================================
-    // OFFSET ANGULAR PARA ESQUINA HIGH
+    // APRILTAGS ALIANZA AZUL (COORDENADAS PEDRO PATHING)
     // ==========================================
-    public static double TAG37_AIM_OFFSET_DEG = 0.0;
-    public static double TAG34_AIM_OFFSET_DEG = 0.0;
-    public static double TAG30_AIM_OFFSET_DEG = 0.0;
-    public static double TAG33_AIM_OFFSET_DEG = 0.0;
+    public static double TAG39_X = 82.97;
+    public static double TAG39_Y = 56.54;
 
-    public static double TAG41_AIM_OFFSET_DEG = 0.0;
-    public static double TAG38_AIM_OFFSET_DEG = 0.0;
-    public static double TAG42_AIM_OFFSET_DEG = 0.0;
-    public static double TAG45_AIM_OFFSET_DEG = 0.0;
+    public static double TAG40_X = 87.37;
+    public static double TAG40_Y = 55.39;
+
+    public static double TAG44_X = 81.43;
+    public static double TAG44_Y = 82.57;
+
+    public static double TAG43_X = 87.56;
+    public static double TAG43_Y = 82.76;
 
     // ==========================================
-    // AJUSTES DE CONTROL
+    // OFFSET ANGULAR EN 0.0 PARA APUNTAR DIRECTO AL SPOT/TAG
+    // ==========================================
+    public static double TAG36_AIM_OFFSET_DEG = 0.0;
+    public static double TAG35_AIM_OFFSET_DEG = 0.0;
+    public static double TAG31_AIM_OFFSET_DEG = 0.0;
+    public static double TAG32_AIM_OFFSET_DEG = 0.0;
+
+    public static double TAG39_AIM_OFFSET_DEG = 0.0;
+    public static double TAG40_AIM_OFFSET_DEG = 0.0;
+    public static double TAG44_AIM_OFFSET_DEG = 0.0;
+    public static double TAG43_AIM_OFFSET_DEG = 0.0;
+
+    // ==========================================
+    // AJUSTES DE TRACKING RÁPIDO CON LIMELIGHT
     // ==========================================
     public static double TURRET_DIRECTION_SIGN = -1.0;
     public static double TX_SIGN = -1.0;
-
     public static double TURRET_FIELD_ZERO_DEG = 0.0;
 
-    public static double TX_DEADBAND = 1.5;
-    public static double VISION_OFFSET_SPEED = 4.5;
-    public static double MAX_VISION_OFFSET = 20.0;
+    public static double TX_DEADBAND = 0.9;
+    public static double MAX_VISION_OFFSET = 28.0; // Mayor margen para absorber deriva de odometria
 
-    public static double VISION_ONLY_KP = 0.60;
-    public static double MAX_VISION_AGE_MS = 250.0;
+    // Kalman rápido: corrige el error de la Limelight en 2-3 frames
+    public static double KALMAN_Q = 0.55;
+    public static double KALMAN_R = 0.45;
 
-    public static double MAX_TARGET_RATE_DEG_S = 500.0;
+    public static double MAX_TARGET_RATE_DEG_S = 620.0;
+    public static double VISION_ONLY_KP = 0.75;
+    public static double MAX_VISION_AGE_MS = 200.0;
 
     private Mode mode = Mode.COMBINED;
-
     private boolean enabled = false;
     private String status = "DISABLED";
 
     private int selectedTag = -1;
-
     private double baseTarget = 0.0;
     private double visionOffset = 0.0;
+    private double kalmanP = 2.0;
 
     private double lastCommandTarget = Double.NaN;
     private double lastHeading = Double.NaN;
     private double filteredHeadingVelocity = 0.0;
-
     private long lastUpdateNs = 0;
 
     private boolean validPedroTarget = false;
@@ -100,100 +101,76 @@ public class TurretAimControllerV77 {
             DriveSubsystem drive,
             TurretSubsystemV4 turret,
             TurretVisionV5 vision) {
-
         this.drive = drive;
         this.turret = turret;
         this.vision = vision;
     }
 
-    // ==========================================
-    // COORDENADAS Y OFFSET POR TAG
-    // ==========================================
-
     private double[] targetFor(int id) {
         switch (id) {
-            case 30: return new double[]{TAG30_X, TAG30_Y};
-            case 33: return new double[]{TAG33_X, TAG33_Y};
-            case 34: return new double[]{TAG34_X, TAG34_Y};
-            case 37: return new double[]{TAG37_X, TAG37_Y};
-            case 38: return new double[]{TAG38_X, TAG38_Y};
-            case 41: return new double[]{TAG41_X, TAG41_Y};
-            case 42: return new double[]{TAG42_X, TAG42_Y};
-            case 45: return new double[]{TAG45_X, TAG45_Y};
+            case 36: return new double[]{TAG36_X, TAG36_Y};
+            case 35: return new double[]{TAG35_X, TAG35_Y};
+            case 31: return new double[]{TAG31_X, TAG31_Y};
+            case 32: return new double[]{TAG32_X, TAG32_Y};
+            case 39: return new double[]{TAG39_X, TAG39_Y};
+            case 40: return new double[]{TAG40_X, TAG40_Y};
+            case 44: return new double[]{TAG44_X, TAG44_Y};
+            case 43: return new double[]{TAG43_X, TAG43_Y};
             default: return null;
         }
     }
 
     private double getAimOffsetFor(int id) {
         switch (id) {
-            case 37: return TAG37_AIM_OFFSET_DEG;
-            case 34: return TAG34_AIM_OFFSET_DEG;
-            case 30: return TAG30_AIM_OFFSET_DEG;
-            case 33: return TAG33_AIM_OFFSET_DEG;
-            case 41: return TAG41_AIM_OFFSET_DEG;
-            case 38: return TAG38_AIM_OFFSET_DEG;
-            case 42: return TAG42_AIM_OFFSET_DEG;
-            case 45: return TAG45_AIM_OFFSET_DEG;
+            case 36: return TAG36_AIM_OFFSET_DEG;
+            case 35: return TAG35_AIM_OFFSET_DEG;
+            case 31: return TAG31_AIM_OFFSET_DEG;
+            case 32: return TAG32_AIM_OFFSET_DEG;
+            case 39: return TAG39_AIM_OFFSET_DEG;
+            case 40: return TAG40_AIM_OFFSET_DEG;
+            case 44: return TAG44_AIM_OFFSET_DEG;
+            case 43: return TAG43_AIM_OFFSET_DEG;
             default: return 0.0;
         }
     }
 
-    // ==========================================
-    // MODOS
-    // ==========================================
-
     public void setMode(Mode newMode) {
-        if (newMode == null || newMode == mode) {
-            return;
-        }
+        if (newMode == null || newMode == mode) return;
         mode = newMode;
-        if (enabled) {
-            resetTracking();
-        }
+        if (enabled) resetTracking();
     }
 
-    public Mode getMode() {
-        return mode;
-    }
-
-    // ==========================================
-    // ACTIVAR / DESACTIVAR
-    // ==========================================
+    public Mode getMode() { return mode; }
 
     public void enable() {
         if (turret.isFault()) {
-            enabled = false;
-            status = "TURRET_FAULT";
-            return;
+            turret.clearFault();
         }
-
         turret.enableHold();
-
         if (!turret.isEnabled()) {
             enabled = false;
             status = "TURRET_NOT_ENABLED";
             return;
         }
-
         enabled = true;
         resetTracking();
     }
 
+    public void resetVisionLock() {
+        visionOffset = 0.0;
+        kalmanP = 2.5; // Alta ganancia inicial para enganchar el Tag al instante
+    }
+
     private void resetTracking() {
         baseTarget = turret.getAngle();
-        visionOffset = 0.0;
-
+        resetVisionLock();
         selectedTag = vision.getSelectedTag();
-
         lastHeading = Double.NaN;
         filteredHeadingVelocity = 0.0;
-
         lastCommandTarget = turret.getAngle();
         lastUpdateNs = System.nanoTime();
-
         validPedroTarget = false;
         validVisionTarget = false;
-
         status = "READY";
     }
 
@@ -203,10 +180,6 @@ public class TurretAimControllerV77 {
         turret.disable();
         status = "DISABLED";
     }
-
-    // ==========================================
-    // ANGULOS Y VISION
-    // ==========================================
 
     private double wrap180(double angle) {
         angle %= 360.0;
@@ -224,39 +197,41 @@ public class TurretAimControllerV77 {
 
         for (int k = -2; k <= 2; k++) {
             double candidate = desired + 360.0 * k;
-            if (candidate < min || candidate > max) {
-                continue;
-            }
-            double distance = Math.abs(candidate - current);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = candidate;
+            if (candidate >= min && candidate <= max) {
+                double distance = Math.abs(candidate - current);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = candidate;
+                }
             }
         }
-        return best;
+
+        if (Double.isFinite(best)) {
+            return best;
+        }
+
+        double norm360 = ((desired % 360.0) + 360.0) % 360.0;
+        double midDeadzone = (max + (min + 360.0)) / 2.0;
+
+        if (current < 0) {
+            return (norm360 < midDeadzone - 12.0) ? max : min;
+        } else {
+            return (norm360 > midDeadzone + 12.0) ? min : max;
+        }
     }
 
     private boolean usableVision() {
-        if (!vision.hasTarget()) {
-            return false;
-        }
+        if (!vision.hasTarget()) return false;
         double tx = vision.getTx();
         double age = vision.getAgeMs();
-
         return Double.isFinite(tx)
                 && Double.isFinite(age)
                 && age >= 0
                 && age <= MAX_VISION_AGE_MS;
     }
 
-    // ==========================================
-    // UPDATE
-    // ==========================================
-
     public void update() {
-        if (!enabled) {
-            return;
-        }
+        if (!enabled) return;
 
         if (turret.isFault()) {
             disable();
@@ -275,10 +250,9 @@ public class TurretAimControllerV77 {
         int currentTag = vision.getSelectedTag();
         if (currentTag != selectedTag) {
             selectedTag = currentTag;
-            visionOffset = 0.0;
+            resetVisionLock();
             lastHeading = Double.NaN;
             filteredHeadingVelocity = 0.0;
-            lastCommandTarget = turret.getAngle();
         }
 
         double robotX = drive.getX();
@@ -295,7 +269,6 @@ public class TurretAimControllerV77 {
         double pedroTarget = currentAngle;
         double velocityFF = 0.0;
 
-        // PEDRO
         if (target != null
                 && Double.isFinite(robotX)
                 && Double.isFinite(robotY)
@@ -315,7 +288,7 @@ public class TurretAimControllerV77 {
                 if (Double.isFinite(lastHeading)) {
                     double headingDelta = wrap180(heading - lastHeading);
                     double headingVelocity = Range.clip(headingDelta / dt, -500, 500);
-                    filteredHeadingVelocity = 0.7 * filteredHeadingVelocity + 0.3 * headingVelocity;
+                    filteredHeadingVelocity = 0.65 * filteredHeadingVelocity + 0.35 * headingVelocity;
                 }
 
                 lastHeading = heading;
@@ -323,7 +296,6 @@ public class TurretAimControllerV77 {
             }
         }
 
-        // MODO
         double desired = currentAngle;
 
         switch (mode) {
@@ -341,13 +313,11 @@ public class TurretAimControllerV77 {
             case VISION_ONLY:
                 velocityFF = 0;
                 visionOffset = 0;
-
                 if (!validVisionTarget) {
                     status = "NO_VISION_TARGET";
                     holdTarget();
                     return;
                 }
-
                 double visionTx = vision.getTx();
                 if (Math.abs(visionTx) > TX_DEADBAND) {
                     desired = currentAngle + TX_SIGN * visionTx * VISION_ONLY_KP + aimOffsetDeg;
@@ -366,17 +336,24 @@ public class TurretAimControllerV77 {
                     return;
                 }
 
-                if (validVisionTarget) {
+                kalmanP += KALMAN_Q * dt;
+
+                if (turret.isAtLimit()) {
+                    resetVisionLock();
+                } else if (validVisionTarget && vision.isNewFrame()) {
                     double tx = vision.getTx();
                     if (Math.abs(tx) > TX_DEADBAND) {
-                        double stepSpeed = Range.clip(Math.abs(tx) * 0.8, 1.5, 12.0);
-                        visionOffset += TX_SIGN * Math.signum(tx) * stepSpeed * dt;
+                        double measuredOffset = (currentAngle - pedroTarget) + (TX_SIGN * tx);
+                        double K = kalmanP / (kalmanP + KALMAN_R);
+                        visionOffset = visionOffset + K * (measuredOffset - visionOffset);
+                        kalmanP = (1.0 - K) * kalmanP;
+
                         visionOffset = Range.clip(visionOffset, -MAX_VISION_OFFSET, MAX_VISION_OFFSET);
-                        status = "COMBINED_CORRECTING";
+                        status = "KALMAN_LOCKED";
                     } else {
                         status = "COMBINED_CENTERED";
                     }
-                } else {
+                } else if (!validVisionTarget) {
                     status = "PEDRO_FALLBACK";
                 }
 
@@ -384,26 +361,30 @@ public class TurretAimControllerV77 {
                 break;
         }
 
-        // LIMITES MECANICOS
         double safe = safeEquivalent(desired, currentAngle);
-        if (!Double.isFinite(safe)) {
-            status = "NO_SAFE_ANGLE";
-            holdTarget();
-            return;
-        }
-
         if (!Double.isFinite(lastCommandTarget)) {
             lastCommandTarget = currentAngle;
         }
 
-        double maxStep = MAX_TARGET_RATE_DEG_S * dt;
-        lastCommandTarget += Range.clip(safe - lastCommandTarget, -maxStep, maxStep);
+        if (Math.abs(safe - lastCommandTarget) > 150.0) {
+            lastCommandTarget = safe;
+            status = "UNWINDING_TURRET";
+        } else {
+            double maxStep = MAX_TARGET_RATE_DEG_S * dt;
+            lastCommandTarget += Range.clip(safe - lastCommandTarget, -maxStep, maxStep);
+        }
 
-        baseTarget = Range.clip(
+        lastCommandTarget = Range.clip(
                 lastCommandTarget,
                 TurretSubsystemV4.MIN_ANGLE_DEG,
                 TurretSubsystemV4.MAX_ANGLE_DEG
         );
+
+        baseTarget = lastCommandTarget;
+
+        if (turret.isAtLimit() && Math.abs(safe - currentAngle) < 5.0) {
+            velocityFF = 0.0;
+        }
 
         turret.setVelocityFeedforward(velocityFF);
         turret.setTarget(baseTarget);
@@ -413,27 +394,15 @@ public class TurretAimControllerV77 {
     private void holdTarget() {
         turret.setVelocityFeedforward(0);
         double target = turret.getTarget();
+        if (!Double.isFinite(target)) target = turret.getAngle();
 
-        if (!Double.isFinite(target)) {
-            target = turret.getAngle();
-        }
-
-        target = Range.clip(
-                target,
-                TurretSubsystemV4.MIN_ANGLE_DEG,
-                TurretSubsystemV4.MAX_ANGLE_DEG
-        );
-
+        target = Range.clip(target, TurretSubsystemV4.MIN_ANGLE_DEG, TurretSubsystemV4.MAX_ANGLE_DEG);
         baseTarget = target;
         lastCommandTarget = target;
 
         turret.setTarget(target);
         turret.update();
     }
-
-    // ==========================================
-    // GETTERS
-    // ==========================================
 
     public boolean isEnabled() { return enabled; }
     public String getStatus() { return status; }

@@ -4,6 +4,7 @@ package org.firstinspires.ftc.teamcode.OpModes.Pruebas.torreta;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -16,6 +17,8 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.Locale;
+
+@Disabled
 
 @TeleOp(name = "BIOBUZZ - CALIBRACION V2")
 public class BioBuzzCalibrationV1 extends OpMode {
